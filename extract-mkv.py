@@ -122,7 +122,7 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
             logging.critical("Expected %s %s to have %s %s %i", stream.title.bdmv.name, stream.title.title,
                                 stream.type, "derived track" if stream.derived else "track", stream.index)
             exit(1)
-        if not stream.derived:
+        if stream.type == "subtitle" and not stream.derived:
             derived_stream = config.StreamSourceKey(stream.title, stream.type, stream.index, True)
             if derived_stream in track_mapping and derived_stream not in desired_streams:
                 logging.warning("Derived %s track %i is not used in %s %s", derived_stream.type, derived_stream.index,
