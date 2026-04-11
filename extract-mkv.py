@@ -1,7 +1,7 @@
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 import os
 import re
-import copy
 import json
 import logging
 import argparse
@@ -41,6 +41,8 @@ def get_config_display_name(output_config: config.OutputConfig):
         name = "%s - %s" % (name, output_config.extra_title)
     if output_config.version:
         name = "%s - %s" % (name, output_config.version)
+    if output_config.three_d:
+        name = "%s - 3D" % (name)
     return name
 
 def get_config_output_path(output_config: config.OutputConfig):
@@ -61,10 +63,19 @@ def get_config_output_path(output_config: config.OutputConfig):
         subpath = os.path.join(subpath, output_config.extra_type)
     if output_config.version:
         filename = "%s - %s" % (filename, sanitize(output_config.version))
+    if output_config.three_d:
+        filename = "%s - 3D.%s" % (filename, sanitize(output_config.three_d))
     return os.path.join(env.target_directory, *output_config.path, name, subpath, filename + ".mkv")
 
-def map_bdmv_title_streams(title_key: bdmvkey.BdmvTitleKey, stream_type: str, bdmv_streams: Iterable[int], bdmv_derived: Iterable[int], bdmv_to_file: Mapping[int, int]):
-    config_to_file: Mapping[config.StreamSourceKey, int] = {}
+@dataclass(kw_only=True)
+class MkvTrackInfo:
+    id: int
+    type: str
+    stereo_mode: int | None
+
+def map_bdmv_title_streams(title_key: bdmvkey.BdmvTitleKey, stream_type: str, bdmv_streams: Iterable[int], bdmv_derived: Iterable[int],
+                           bdmv_to_file: Mapping[int, MkvTrackInfo]):
+    config_to_file: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
     actual_bdmv_streams = sorted(i for i in bdmv_streams if i not in bdmv_derived)
     for config_id, bdmv_id in enumerate(actual_bdmv_streams):
         if bdmv_id not in bdmv_to_file: continue
@@ -80,12 +91,24 @@ def map_bdmv_title_file(title_key: bdmvkey.BdmvTitleKey, title_info: bdmvinfo.Bd
     logging.debug("Streams for %s %s: video=%r audio=%r subtitle=%r derived=%r", title_key.bdmv.name, title_key.title,
         title_info.video_streams, title_info.audio_streams, title_info.subtitle_streams, title_info.derived_streams)
     file_info = json.loads(command.exec_mkvmerge(["-J", title_file], env, verbose))
-    bdmv_to_file: Mapping[int, int] = {}
+    first_bdmv_id_by_type = {
+        "video": min(title_info.video_streams, default=None),
+        "audio": min(title_info.audio_streams, default=None),
+        "subtitles": min(title_info.subtitle_streams, default=None),
+    }
+    first_file_number_by_type = {
+        "video": min([int(track["properties"]["number"]) for track in file_info["tracks"] if track["type"] == "video"], default=None),
+        "audio": min([int(track["properties"]["number"]) for track in file_info["tracks"] if track["type"] == "audio"], default=None),
+        "subtitles": min([int(track["properties"]["number"]) for track in file_info["tracks"] if track["type"] == "subtitles"], default=None),
+    }
+    bdmv_to_file: Mapping[int, MkvTrackInfo] = {}
     for track in file_info["tracks"]:
-        bdmv_id = int(track["properties"]["number"]) - 1
+        type = str(track["type"])
+        bdmv_id = int(track["properties"]["number"]) + (first_bdmv_id_by_type[type] - first_file_number_by_type[type])
         file_id = int(track["id"])
-        bdmv_to_file[bdmv_id] = file_id
-    config_to_file: Mapping[config.StreamSourceKey, int] = {}
+        stereo_mode = int(track["properties"]["stereo_mode"]) if "stereo_mode" in track["properties"] else None
+        bdmv_to_file[bdmv_id] = MkvTrackInfo(id=file_id, type=type, stereo_mode=stereo_mode)
+    config_to_file: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
     config_to_file.update(map_bdmv_title_streams(title_key, "video", title_info.video_streams, title_info.derived_streams, bdmv_to_file))
     config_to_file.update(map_bdmv_title_streams(title_key, "audio", title_info.audio_streams, title_info.derived_streams, bdmv_to_file))
     config_to_file.update(map_bdmv_title_streams(title_key, "subtitle", title_info.subtitle_streams, title_info.derived_streams, bdmv_to_file))
@@ -115,7 +138,8 @@ def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Ma
                     bdmv.name, stream_source.title.title, stream_source.type, stream_source.index)
                 exit(1)
 
-def validate_config_against_file_mapping(output_config: config.OutputConfig, title: bdmvkey.BdmvTitleKey, track_mapping: Mapping[config.StreamSourceKey, int]):
+def validate_config_against_file_mapping(output_config: config.OutputConfig, title: bdmvkey.BdmvTitleKey,
+                                         track_mapping: Mapping[config.StreamSourceKey, MkvTrackInfo]):
     desired_streams = set([stream.source for stream in output_config.all_streams() if stream.source.title == title])
     for stream in desired_streams:
         if stream not in track_mapping:
@@ -149,21 +173,24 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
     with tempfile.TemporaryDirectory(prefix="ExtractMKV", suffix=sanitize(display_name), dir=env.temp_directory) as working_directory:
         track_order = list[str]()
         source_titles = set([stream_config.source.title for stream_config in output_config.all_streams()])
+        any_stereo_video = False
         for source_index, source_title in enumerate(source_titles):
             bdmv = images[source_title.bdmv.identifier()]
             bdmv_title = bdmv.titles[source_title.title]
             title_file = extract_bdmv_title(bdmv, source_title.title, working_directory)
             track_mapping = map_bdmv_title_file(source_title, bdmv_title, title_file)
+            logging.debug("Identified track mapping: %r", track_mapping)
+            any_stereo_video = any_stereo_video or any([track[1].stereo_mode for track in track_mapping.items() if track[0].type == "video"])
             validate_config_against_file_mapping(output_config, source_title, track_mapping)
-            title_video = [track_mapping[stream.source] for stream in output_config.video_streams if stream.source.title == source_title]
+            title_video = [track_mapping[stream.source].id for stream in output_config.video_streams if stream.source.title == source_title]
             args += ["--video-tracks", ",".join([str(track) for track in title_video])] if title_video else ["--no-video"]
-            title_audio = [track_mapping[stream.source] for stream in output_config.audio_streams if stream.source.title == source_title]
+            title_audio = [track_mapping[stream.source].id for stream in output_config.audio_streams if stream.source.title == source_title]
             args += ["--audio-tracks", ",".join([str(track) for track in title_audio])] if title_audio else ["--no-audio"]
-            title_subtitle = [track_mapping[stream.source] for stream in output_config.subtitle_streams if stream.source.title == source_title]
+            title_subtitle = [track_mapping[stream.source].id for stream in output_config.subtitle_streams if stream.source.title == source_title]
             args += ["--subtitle-tracks", ",".join([str(track) for track in title_subtitle])] if title_subtitle else ["--no-subtitles"]
             for stream_config in output_config.all_streams():
                 if stream_config.source.title != source_title: continue
-                track = track_mapping[stream_config.source]
+                track = track_mapping[stream_config.source].id
                 track_order.append("%i:%i" % (source_index, track))
                 if stream_config.name: args += ["--track-name", str(track) + ":" + stream_config.name]
                 if stream_config.language: args += ["--language", str(track) + ":" + stream_config.language]
@@ -177,6 +204,10 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
         args += ["--track-order", ",".join(track_order)]
         output_file = get_config_output_path(output_config)
         logging.info("Remuxing to %s", output_file)
+        if output_config.three_d and not any_stereo_video:
+            logging.warning("%s is marked as %s 3D but does not have stereo video", display_name, output_config.three_d)
+        if any_stereo_video and not output_config.three_d:
+            logging.warning("%s contains stereo video but is not marked as 3D", display_name)
         logging.debug("Remux args: %s", " ".join(args))
         command.exec_mkvmerge(["-o", output_file, *args], env, verbose)
     logging.info("Completed %s", display_name)

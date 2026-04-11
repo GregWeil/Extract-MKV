@@ -72,6 +72,7 @@ The `media.json` file stores definitions for how to handle each movie
 - **name**: The name of the movie/series
 - **year**: The release year of the movie/series
 - **version**: The specific version of the movie
+- **3d**: The 3D format of the movie (ex `MVC` or `SBS`)
 - **season**: The season of the episode
 - **episode**: The episode number within the season
 - **title**: The title of the specific episode
@@ -106,9 +107,11 @@ The `media.json` file stores definitions for how to handle each movie
   - If season and episode then `[destination]/[path]/[name] ([year])/Season [season]/[name] S[season]E[episode].mkv`
   - If a season extra then `[destination]/[path]/[name] ([year])/Season [season]/[type]/[extra].mkv`
   - If version is specified it is added at the end of the path with `[...] - [version].mkv`
+  - If it is marked as 3D the format is added to the extension as `[...].3D.[3d].mkv`
 - Values in `DISCID=""` act as defaults for all titles in the file, handy to avoid repeatedly specifying the path or series name
 - Values in `TITLEID=""` act as defaults for all titles in the disc, handy to avoid repeatedly specifying the movie name and year
 - Some movies have several titles with the same source file, differentiated using an angle number `TITLEID="00245.mpls(1)"`
+- MakeMKV will not export 3D video by default, update the advanced selection rules from `-sel:mvcvideo` to `+sel:mvcvideo`
 - If video tracks are not specified, the first video track is used with all default values
 - If audio tracks are not specified, the first audio track is used with all default values
 - If subtitle tracks are not specified, the output will not have any subtitles included
@@ -120,3 +123,4 @@ The `media.json` file stores definitions for how to handle each movie
 - Reference tracks from other mkvmerge compatible files, such as .mkv or .srt
 - Concatenate multiple titles into a single file, to support two disc movies
 - Split titles on chapters or at specific times, to split episodes or remove credits
+- Support for Jellyfin's multipart naming convention (... part1.mkv)

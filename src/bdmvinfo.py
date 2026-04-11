@@ -36,18 +36,18 @@ class BdmvInfo:
     titles: Mapping[str, BdmvTitleInfo]
 
 def parse_bdmv_info(name: str, path: str, makemkv_info: str) -> BdmvInfo:
-    title_ids = set()
-    title_file = {}
-    title_angle = {}
-    title_originalid = {}
-    title_comment = {}
-    title_output = {}
-    title_bytes = {}
-    stream_video = {}
-    stream_audio = {}
-    stream_subtitle = {}
-    stream_derived = {}
-    duplicate_source = {}
+    title_ids = set[str]()
+    title_file = dict[str, str]()
+    title_angle = dict[str, str]()
+    title_originalid = dict[str, str]()
+    title_comment = dict[str, str]()
+    title_output = dict[str, str]()
+    title_bytes = dict[str, str]()
+    stream_video = dict[str, list[str]]()
+    stream_audio = dict[str, list[str]]()
+    stream_subtitle = dict[str, list[str]]()
+    stream_derived = dict[str, list[str]]()
+    duplicate_source = dict[str, str]()
 
     for line in makemkv_info.splitlines():
         if line.startswith("TINFO:"):
@@ -83,7 +83,7 @@ def parse_bdmv_info(name: str, path: str, makemkv_info: str) -> BdmvInfo:
             if int(code) == MAKEMKV_MSG_DUPLICATETITLE:
                 duplicate_source[values[0].strip('"')] = values[1].strip('"')
 
-    titles: Mapping[str, BdmvTitleInfo] = {}
+    titles = dict[str, BdmvTitleInfo]()
     for title in title_ids:
         if title not in title_output:
             logging.critical("Did not get an output file for title %s in %s", title, name)
@@ -95,7 +95,7 @@ def parse_bdmv_info(name: str, path: str, makemkv_info: str) -> BdmvInfo:
             video_streams=stream_video.get(title, []), audio_streams=stream_audio.get(title, []),
             subtitle_streams=stream_subtitle.get(title, []), derived_streams=stream_derived.get(title, []))
 
-    source_title: Mapping[str, BdmvTitleInfo] = {}
+    source_title = dict[str, BdmvTitleInfo]()
     for title in title_file:
         if title not in title_angle: source_title[title_file[title]] = titles[title]
         else: source_title[f"{title_file[title]}({title_angle[title]})"] = titles[title]

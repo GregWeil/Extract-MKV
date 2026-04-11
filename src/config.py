@@ -34,6 +34,7 @@ class OutputConfig:
     name: str
     year: int | None
     version: str | None
+    three_d: str | None
     season: int | None
     episode: int | None
     episode_title: str | None
@@ -106,6 +107,7 @@ def parse_output_config(config_json: any, context: BdmvTitleKey):
     name = str(config_json["name"])
     year = int(config_json["year"]) if "year" in config_json else None
     version = str(config_json["version"]) if "version" in config_json else None
+    three_d = str(config_json["3d"]) if "3d" in config_json else None
     season = int(config_json["season"]) if "season" in config_json else None
     episode = int(config_json["episode"]) if "episode" in config_json else None
     episode_title = str(config_json["title"]) if "title" in config_json else None
@@ -120,6 +122,6 @@ def parse_output_config(config_json: any, context: BdmvTitleKey):
     video_streams = parse_stream_configs(config_json.get("video", [{ "track": 0 }]), "video", context)
     audio_streams = parse_stream_configs(config_json.get("audio", [{ "track": 0 }]), "audio", context)
     subtitle_streams = parse_stream_configs(config_json.get("subtitle", []), "subtitle", context)
-    return OutputConfig(path=path, name=name, year=year, version=version,
+    return OutputConfig(path=path, name=name, year=year, version=version, three_d=three_d,
         season=season, episode=episode, episode_title=episode_title, extra_title=extra_title, extra_type=extra_type,
         video_streams=video_streams, audio_streams=audio_streams, subtitle_streams=subtitle_streams)
