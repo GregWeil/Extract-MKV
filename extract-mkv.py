@@ -114,6 +114,39 @@ def map_bdmv_title_file(title_key: bdmvkey.BdmvTitleKey, title_info: bdmvinfo.Bd
     config_to_file.update(map_bdmv_title_streams(title_key, "subtitle", title_info.subtitle_streams, title_info.derived_streams, bdmv_to_file))
     return config_to_file
 
+def extract_bdmv_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey, output_directory: str):
+    bdmv_title = bdmv.titles.get(title.title)
+    if not bdmv_title:
+        logging.critical("Did not find title %s in %s", title.title, bdmv.name)
+        exit(1)
+    logging.info("Extracting %s %s", bdmv.name, title.title)
+    command.exec_makemkv(["mkv", "file:" + bdmv.path, bdmv_title.title_id, output_directory], env, verbose)
+    output_file = os.path.join(output_directory, bdmv_title.output_file)
+    if not os.path.isfile(output_file):
+        logging.critical("Expected file %s to have been created", output_file)
+        exit(1)
+    track_mapping = map_bdmv_title_file(title, bdmv_title, output_file)
+    return (output_file, track_mapping)
+
+def scan_relative_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey):
+    file_path = os.path.normpath(os.path.join(bdmv.path, title.title))
+    logging.info("Mapping %s", file_path)
+    file_info = json.loads(command.exec_mkvmerge(["-J", file_path], env, verbose))
+    first_track_id_by_type = {
+        "video": min([int(track["id"]) for track in file_info["tracks"] if track["type"] == "video"], default=None),
+        "audio": min([int(track["id"]) for track in file_info["tracks"] if track["type"] == "audio"], default=None),
+        "subtitle": min([int(track["id"]) for track in file_info["tracks"] if track["type"] == "subtitles"], default=None),
+    }
+    track_mapping: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
+    for track in file_info["tracks"]:
+        track_type = "subtitle" if track["type"] == "subtitles" else str(track["type"])
+        track_index = int(track["id"]) - first_track_id_by_type[track_type]
+        track_key = config.StreamSourceKey(title=title, type=track_type, index=track_index, derived=False)
+        stereo_mode = int(track["properties"]["stereo_mode"]) if "stereo_mode" in track["properties"] else None
+        track_info = MkvTrackInfo(id=int(track["id"]), type=str(track["type"]), stereo_mode=stereo_mode)
+        track_mapping[track_key] = track_info
+    return (file_path, track_mapping)
+
 def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
     desired_stream_sources = set([stream.source for stream in output_config.all_streams()])
     for stream_source in desired_stream_sources:
@@ -121,6 +154,15 @@ def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Ma
         if not bdmv:
             logging.critical("Expected to have found %s", stream_source.title.bdmv.name)
             exit(1)
+        if stream_source.title.title.startswith("./"):
+            file_path = os.path.normpath(os.path.join(bdmv.path, stream_source.title.title))
+            if not os.path.exists(file_path):
+                logging.critical("Expected %s to exist", file_path)
+                exit(1)
+            if stream_source.derived:
+                logging.critical("Derived tracks are not supported for file sources")
+                exit(1)
+            continue
         title = bdmv.titles.get(stream_source.title.title)
         if not title:
             logging.critical("Expected %s to have title %s", bdmv.name, stream_source.title.title)
@@ -152,19 +194,6 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
                 logging.warning("Derived %s track %i is not used in %s %s", derived_stream.type, derived_stream.index,
                                 derived_stream.title.bdmv.name, derived_stream.title.title)
 
-def extract_bdmv_title(bdmv: bdmvinfo.BdmvInfo, title: str, output_directory: str):
-    bdmv_title = bdmv.titles.get(title)
-    if not bdmv_title:
-        logging.critical("Did not find title %s in %s", title, bdmv.name)
-        exit(1)
-    logging.info("Extracting %s %s", bdmv.name, title)
-    command.exec_makemkv(["mkv", "file:" + bdmv.path, bdmv_title.title_id, output_directory], env, verbose)
-    output_file = os.path.join(output_directory, bdmv_title.output_file)
-    if not os.path.isfile(output_file):
-        logging.critical("Expected file %s to have been created", output_file)
-        exit(1)
-    return output_file
-
 def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
     display_name = get_config_display_name(output_config)
     logging.info("Processing %s", display_name)
@@ -176,9 +205,8 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
         any_stereo_video = False
         for source_index, source_title in enumerate(source_titles):
             bdmv = images[source_title.bdmv.identifier()]
-            bdmv_title = bdmv.titles[source_title.title]
-            title_file = extract_bdmv_title(bdmv, source_title.title, working_directory)
-            track_mapping = map_bdmv_title_file(source_title, bdmv_title, title_file)
+            (title_file, track_mapping) = (scan_relative_title(bdmv, source_title) if source_title.title.startswith("./")
+                                           else extract_bdmv_title(bdmv, source_title, working_directory))
             logging.debug("Identified track mapping: %r", track_mapping)
             any_stereo_video = any_stereo_video or any([track[1].stereo_mode for track in track_mapping.items() if track[0].type == "video"])
             validate_config_against_file_mapping(output_config, source_title, track_mapping)
@@ -257,8 +285,10 @@ while path_queue:
             bdmv_key = bdmvkey.identify_bdmv_path(entry.name, entry.path)
             if bdmv_key.identifier() in required_images or bdmv_key.name in required_images:
                 logging.info("Scanning %s", entry.path if verbose else entry.name)
-                makemkv_info = command.exec_makemkv(["info", "file:" + entry.path], env, verbose)
-                bdmv = bdmvinfo.parse_bdmv_info(entry.name, entry.path, makemkv_info)
+                bdmv = bdmvinfo.BdmvInfo(name=entry.name, path=entry.path, titles={})
+                if os.path.exists(os.path.join(entry.path, "BDMV")) or entry.name.endswith(".iso"):
+                    makemkv_info = command.exec_makemkv(["info", "file:" + entry.path], env, verbose)
+                    bdmv = bdmvinfo.parse_bdmv_info(entry.name, entry.path, makemkv_info)
                 found_images[bdmv_key.identifier()] = bdmv
                 found_images[bdmv_key.name] = bdmv
                 for output_config in outputs[:]:
