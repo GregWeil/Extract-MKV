@@ -6,6 +6,7 @@ import json
 import logging
 import argparse
 import tempfile
+import xml.etree.ElementTree as xml
 
 from src import bdmvinfo, bdmvkey, command, config, environment
 
@@ -45,12 +46,17 @@ def get_config_display_name(output_config: config.OutputConfig):
         name = "%s - 3D" % (name)
     return name
 
-def get_config_output_path(output_config: config.OutputConfig):
-    subpath = ""
+def get_config_output_root(output_config: config.OutputConfig):
     name = sanitize(output_config.name)
     if output_config.year is not None:
         name = "%s (%i)" % (name, output_config.year)
-    filename = name
+    return os.path.join(env.target_directory, *output_config.path, name)
+
+def get_config_output_path(output_config: config.OutputConfig):
+    subpath = ""
+    filename = sanitize(output_config.name)
+    if output_config.year is not None:
+        filename = "%s (%i)" % (filename, output_config.year)
     if output_config.season is not None:
         subpath = os.path.join(subpath, "Season %02i" % output_config.season)
         filename = "%s S%02i" % (sanitize(output_config.name), output_config.season)
@@ -65,7 +71,7 @@ def get_config_output_path(output_config: config.OutputConfig):
         filename = "%s - %s" % (filename, sanitize(output_config.version))
     if output_config.three_d:
         filename = "%s - 3D.%s" % (filename, sanitize(output_config.three_d))
-    return os.path.join(env.target_directory, *output_config.path, name, subpath, filename + ".mkv")
+    return os.path.join(get_config_output_root(output_config), subpath, filename + ".mkv")
 
 @dataclass(kw_only=True)
 class MkvTrackInfo:
@@ -194,10 +200,29 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
                 logging.warning("Derived %s track %i is not used in %s %s", derived_stream.type, derived_stream.index,
                                 derived_stream.title.bdmv.name, derived_stream.title.title)
 
+def write_nfo_file(output_config: config.OutputConfig):
+    if not output_config.order: return
+    order = "" if "aired" == output_config.order else output_config.order
+    path = os.path.join(get_config_output_root(output_config), "tvshow.nfo")
+    if os.path.exists(path):
+        nfo_order = xml.parse(path).findtext("./displayorder")
+        if nfo_order != order:
+            logging.critical("Unable to write order=%s to %s, the file already exists", output_config.order, path)
+            exit(1)
+        logging.debug("Not writing %s because it already exists")
+        return
+    logging.info("Writing nfo file to %s", path)
+    root = xml.Element("tvshow")
+    xml.SubElement(root, "displayorder").text = order
+    nfo = xml.ElementTree(root)
+    xml.indent(nfo)
+    nfo.write(path, encoding="UTF-8", xml_declaration=True, short_empty_elements=False)
+
 def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
     display_name = get_config_display_name(output_config)
     logging.info("Processing %s", display_name)
     validate_config_against_bdmvs(output_config, images)
+    write_nfo_file(output_config)
     args = ["--title", display_name]
     with tempfile.TemporaryDirectory(prefix="ExtractMKV", suffix=sanitize(display_name), dir=env.temp_directory) as working_directory:
         track_order = list[str]()

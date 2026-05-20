@@ -38,6 +38,7 @@ class OutputConfig:
     season: int | None
     episode: int | None
     episode_title: str | None
+    order: str | None
     extra_title: str | None
     extra_type: str | None
     video_streams: Iterable[StreamConfig]
@@ -114,6 +115,7 @@ def parse_output_config(config_json: any, context: BdmvTitleKey):
     if (episode_title and episode is None) or (episode is not None and season is None):
         logging.critical("Invalid series config in %s %s", context.bdmv.name, context.title)
         exit(1)
+    order = str(config_json["order"]) if "order" in config_json else None
     extra_title = str(config_json["extra"]) if "extra" in config_json else None
     extra_type = str(config_json["type"]) if "type" in config_json else ("extras" if extra_title else None)
     if extra_type and not extra_title:
@@ -123,5 +125,5 @@ def parse_output_config(config_json: any, context: BdmvTitleKey):
     audio_streams = parse_stream_configs(config_json.get("audio", [{ "track": 0 }]), "audio", context)
     subtitle_streams = parse_stream_configs(config_json.get("subtitle", []), "subtitle", context)
     return OutputConfig(path=path, name=name, year=year, version=version, three_d=three_d,
-        season=season, episode=episode, episode_title=episode_title, extra_title=extra_title, extra_type=extra_type,
+        season=season, episode=episode, episode_title=episode_title, order=order, extra_title=extra_title, extra_type=extra_type,
         video_streams=video_streams, audio_streams=audio_streams, subtitle_streams=subtitle_streams)

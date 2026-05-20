@@ -76,6 +76,7 @@ The `media.json` file stores definitions for how to handle each movie
 - **season**: The season of the episode
 - **episode**: The episode number within the season
 - **title**: The title of the specific episode
+- **order**: The display order for the show (ex `aired` or `dvd`)
 - **extra**: The name of the extra (setting this value marks this title as an extra)
 - **type**: The extras folder name to use (only used if `extra` is set) (defaults to `extras`)
 - **path**: Where to put the movie relative to `env.json:destination`
@@ -108,6 +109,7 @@ The `media.json` file stores definitions for how to handle each movie
   - If a season extra then `[destination]/[path]/[name] ([year])/Season [season]/[type]/[extra].mkv`
   - If version is specified it is added at the end of the path with `[...] - [version].mkv`
   - If it is marked as 3D the format is added to the extension as `[...].3D.[3d].mkv`
+- Setting the episode order for a show creates a tvshow.nfo file (if the file already exists you will have to manually update it)
 - Values in `DISCID=""` act as defaults for all titles in the file, handy to avoid repeatedly specifying the path or series name
 - Values in `TITLEID=""` act as defaults for all titles in the disc, handy to avoid repeatedly specifying the movie name and year
 - Some movies have several titles with the same source file, differentiated using an angle number `TITLEID="00245.mpls(1)"`
@@ -123,7 +125,6 @@ The `media.json` file stores definitions for how to handle each movie
 ## TODO
 
 - Set chapter names
-- Write an nfo file to set series order
 - Concatenate multiple titles into a single file, to support two disc movies
 - Split titles on chapters or at specific times, to split episodes or remove credits
 - Support for Jellyfin's multipart naming convention (... part1.mkv)
