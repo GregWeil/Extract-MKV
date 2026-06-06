@@ -203,20 +203,22 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
 def write_nfo_file(output_config: config.OutputConfig):
     if not output_config.order: return
     order = "" if "aired" == output_config.order else output_config.order
-    path = os.path.join(get_config_output_root(output_config), "tvshow.nfo")
-    if os.path.exists(path):
-        nfo_order = xml.parse(path).findtext("./displayorder")
+    path = get_config_output_root(output_config)
+    file = os.path.join(path, "tvshow.nfo")
+    if os.path.exists(file):
+        nfo_order = xml.parse(file).findtext("./displayorder")
         if nfo_order != order:
-            logging.critical("Unable to write order=%s to %s, the file already exists", output_config.order, path)
+            logging.critical("Unable to write order=%s to %s, the file already exists", output_config.order, file)
             exit(1)
-        logging.debug("Not writing %s because it already exists")
+        logging.debug("Not writing order to %s because the file already has it", file)
         return
-    logging.info("Writing nfo file to %s", path)
+    logging.info("Writing nfo file to %s", file)
     root = xml.Element("tvshow")
     xml.SubElement(root, "displayorder").text = order
     nfo = xml.ElementTree(root)
     xml.indent(nfo)
-    nfo.write(path, encoding="UTF-8", xml_declaration=True, short_empty_elements=False)
+    os.makedirs(path)
+    nfo.write(file, encoding="UTF-8", xml_declaration=True, short_empty_elements=False)
 
 def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
     display_name = get_config_display_name(output_config)
