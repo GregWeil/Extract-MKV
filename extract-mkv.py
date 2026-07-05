@@ -227,7 +227,7 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
     write_nfo_file(output_config)
     args = ["--title", display_name]
     with tempfile.TemporaryDirectory(prefix="ExtractMKV", suffix=sanitize(display_name), dir=env.temp_directory) as working_directory:
-        track_order = list[str]()
+        track_order = list[tuple[int, str]]()
         source_titles = set([stream_config.source.title for stream_config in output_config.all_streams()])
         any_stereo_video = False
         for source_index, source_title in enumerate(source_titles):
@@ -243,10 +243,10 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
             args += ["--audio-tracks", ",".join([str(track) for track in title_audio])] if title_audio else ["--no-audio"]
             title_subtitle = [track_mapping[stream.source].id for stream in output_config.subtitle_streams if stream.source.title == source_title]
             args += ["--subtitle-tracks", ",".join([str(track) for track in title_subtitle])] if title_subtitle else ["--no-subtitles"]
-            for stream_config in output_config.all_streams():
+            for stream_index, stream_config in enumerate(output_config.all_streams()):
                 if stream_config.source.title != source_title: continue
                 track = track_mapping[stream_config.source].id
-                track_order.append("%i:%i" % (source_index, track))
+                track_order.append((stream_index, "%i:%i" % (source_index, track)))
                 if stream_config.name: args += ["--track-name", str(track) + ":" + stream_config.name]
                 if stream_config.language: args += ["--language", str(track) + ":" + stream_config.language]
                 if stream_config.default is not None: args += ["--default-track-flag", str(track) + ":" + ("1" if stream_config.default else "0")]
@@ -256,7 +256,7 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
                     crop = stream_config.cropping
                     args += ["--cropping", "%s:%i,%i,%i,%i" % (track, crop.left, crop.top, crop.right, crop.bottom)]
             args.append(title_file)
-        args += ["--track-order", ",".join(track_order)]
+        args += ["--track-order", ",".join([track[1] for track in sorted(track_order, key=lambda track: track[0])])]
         output_file = get_config_output_path(output_config)
         logging.info("Remuxing to %s", output_file)
         if output_config.three_d and not any_stereo_video:
