@@ -92,6 +92,7 @@ The `media.json` file stores definitions for how to handle each movie
   - **default**: Set true if the track should have the default flag
   - **forced**: Set true if the track should have the forced flag
   - **commentary**: Set true if the track should have the commentary flag
+  - **sync**: Set the milliseconds to offset the track, or `{ offset, factor, divisor }` matching mkvmerge's `--sync [track]:[offset],[factor]/[divisor]`
   - **cropping**: Set `{ left, top, right, bottom }` to inform players to crop pixels without reencoding (few players actually support this)
 
 ## Extra notes

@@ -252,9 +252,14 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
                 if stream_config.default is not None: args += ["--default-track-flag", str(track) + ":" + ("1" if stream_config.default else "0")]
                 if stream_config.forced is not None: args += ["--forced-display-flag", str(track) + ":" + ("1" if stream_config.forced else "0")]
                 if stream_config.commentary is not None: args += ["--commentary-flag", str(track) + ":" + ("1" if stream_config.commentary else "0")]
+                if stream_config.sync:
+                    sync = stream_config.sync
+                    if sync.divisor != 1: args += ["--sync", "%i:%i,%f/%f" % (track, sync.offset, sync.factor, sync.divisor)]
+                    elif sync.factor != 1: args += ["--sync", "%i:%i,%f" % (track, sync.offset, sync.factor)]
+                    else: args += ["--sync", "%i:%i" % (track, sync.offset)]
                 if stream_config.cropping:
                     crop = stream_config.cropping
-                    args += ["--cropping", "%s:%i,%i,%i,%i" % (track, crop.left, crop.top, crop.right, crop.bottom)]
+                    args += ["--cropping", "%i:%i,%i,%i,%i" % (track, crop.left, crop.top, crop.right, crop.bottom)]
             args.append(title_file)
         args += ["--track-order", ",".join([track[1] for track in sorted(track_order, key=lambda track: track[0])])]
         output_file = get_config_output_path(output_config)

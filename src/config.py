@@ -12,6 +12,12 @@ class StreamSourceKey:
     derived: bool
 
 @dataclass(kw_only=True)
+class SyncConfig:
+    offset: int
+    factor: float
+    divisor: float
+
+@dataclass(kw_only=True)
 class CroppingConfig:
     left: int
     top: int
@@ -26,6 +32,7 @@ class StreamConfig:
     default: bool | None
     forced: bool | None
     commentary: bool | None
+    sync: SyncConfig | None
     cropping: CroppingConfig | None
 
 @dataclass(kw_only=True)
@@ -63,6 +70,14 @@ def parse_stream_source_config(config_json: any, stream_type: str, context: Bdmv
     derived = bool(config_json.get("core", False)) or bool(config_json.get("forced", False))
     return StreamSourceKey(title=title, type=stream_type, index=index, derived=derived)
 
+def parse_sync_config(config_json: any, context: BdmvTitleKey):
+    if not isinstance(config_json, dict):
+        return SyncConfig(offset=float(config_json), factor=1, divisor=1)
+    offset = int(config_json.get("offset", 0))
+    factor = float(config_json.get("factor", 1))
+    divisor = float(config_json.get("divisor", 1))
+    return SyncConfig(offset=offset, factor=factor, divisor=divisor)
+
 def parse_cropping_config(config_json: any, context: BdmvTitleKey):
     if not isinstance(config_json, dict):
         logging.critical("Invalid cropping config %r in %s %s", config_json, context.bdmv.name, context.title)
@@ -83,8 +98,9 @@ def parse_stream_config(config_json: any, stream_type: str, context: BdmvTitleKe
     default = bool(config_json["default"]) if "default" in config_json else None
     forced = bool(config_json["forced"]) if "forced" in config_json else None
     commentary = bool(config_json["commentary"]) if "commentary" in config_json else None
-    cropping = parse_cropping_config(config_json["cropping"]) if "cropping" in config_json else None
-    return StreamConfig(source=source, name=name, language=language, default=default, forced=forced, commentary=commentary, cropping=cropping)
+    sync = parse_sync_config(config_json["sync"], context) if "sync" in config_json else None
+    cropping = parse_cropping_config(config_json["cropping"], context) if "cropping" in config_json else None
+    return StreamConfig(source=source, name=name, language=language, default=default, forced=forced, commentary=commentary, sync=sync, cropping=cropping)
 
 def parse_stream_configs(config_json: any, stream_type: str, context: BdmvTitleKey):
     if not isinstance(config_json, list):
