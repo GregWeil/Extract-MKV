@@ -99,9 +99,11 @@ The `media.json` file stores definitions for how to handle each movie
 
 - Some movies include a comment like `FPL_MainFeature` on certain titles, this can be used as a `TITLEID`
 - For DVD ISOs, set `DISCID="file.iso"` and `TITLEID="01"` using the 'Source title ID' shown in MakeMKV
-- Uniquely identify BDMVs with a sha1 hash of `MAKEMKV/AACS/Unit_Key_RO.inf`: `DISCID="[DISC_NAME]:[SHA1]"`
+- Uniquely identify BDMVs with a sha1 hash: `DISCID="[DISC_NAME]:[SHA1]"`
   - If a SHA1 hash is specified then DISC_NAME will not be used for identification and is only for display
-  - Hashes are only used for BDMVs, ISOs are not hashed and will not be found if a hash is specified
+  - Hashes are only used for BDMV folders, ISOs are not hashed and will not be found if a hash is specified
+  - Hashes can be of `MAKEMKV/AACS/Unit_Key_RO.inf` or a manifest of all files in the BDMV folder
+  - The `./identify-path.py` script will compute the hashes that can be used for a folder
 - Set the env.json config property to an array to split definitions across multiple files
 - The env.json config property can use glob format instead of listing every file
 - Files are generated at `[destination]/[path]/[name] ([year])/[name] ([year]).mkv`
@@ -123,8 +125,19 @@ The `media.json` file stores definitions for how to handle each movie
 - Use the MakeMKV flatpak by setting env.json makemkvcon to `["flatpak", "run", "--command=makemkvcon", "com.makemkv.MakeMKV"]`
 - Use the MKVToolnix flatpak by setting env.json mkvmerge to `["flatpak", "run", "--command=mkvmerge", "org.bunkus.mkvtoolnix-gui"]`
 
+## Helper Scripts
+
+`python ./identify-path.py PATH_OR_NAME`
+
+Given the name of a BDMV folder or a path to it, locate it and print out the identifier hashes that could be used as a `DISCID` for it.
+
+`python ./identify-conflicts.py`
+
+Scan and identify everything in the source directory, and log a warning for any discs that have the same identifier hash. Identifier hashes should never match for images of different discs.
+
 ## TODO
 
+- Support for DVDs in a VIDEO_TS folder structure
 - Set chapter names
 - Concatenate multiple titles into a single file, to support two disc movies
 - Split titles on chapters or at specific times, to split episodes or remove credits

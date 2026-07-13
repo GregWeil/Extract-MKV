@@ -314,15 +314,14 @@ while path_queue:
         continue
     with path_iterator:
         for entry in path_iterator:
-            bdmv_key = bdmvkey.identify_bdmv_path(entry.name, entry.path)
-            if bdmv_key.identifier() in required_images or bdmv_key.name in required_images:
+            bdmv_keys = bdmvkey.identify_bdmv_path(entry.name, entry.path)
+            if any([bdmv_key.identifier() in required_images for bdmv_key in bdmv_keys]):
                 logging.info("Scanning %s", entry.path if verbose else entry.name)
                 bdmv = bdmvinfo.BdmvInfo(name=entry.name, path=entry.path, titles={})
                 if os.path.exists(os.path.join(entry.path, "BDMV")) or entry.name.endswith(".iso"):
                     makemkv_info = command.exec_makemkv(["info", "file:" + entry.path], env, verbose)
                     bdmv = bdmvinfo.parse_bdmv_info(entry.name, entry.path, makemkv_info)
-                found_images[bdmv_key.identifier()] = bdmv
-                found_images[bdmv_key.name] = bdmv
+                for bdmv_key in bdmv_keys: found_images[bdmv_key.identifier()] = bdmv
                 for output_config in outputs[:]:
                     output_requirements = set([key.identifier() for key in get_all_config_source_bdmvs(output_config)])
                     if not output_requirements <= found_images.keys(): continue
