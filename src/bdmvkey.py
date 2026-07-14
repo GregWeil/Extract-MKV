@@ -20,9 +20,10 @@ class BdmvTitleKey:
 def identify_bdmv_path(name: str, path: str) -> dict[BdmvKey, str]:
     identifiers = dict[BdmvKey, str]()
     identifiers[BdmvKey(name, None)] = "Name Only"
+    if os.path.isfile(path): return identifiers
     unit_key_hash = get_file_hash(os.path.join(path, "MAKEMKV", "AACS", "Unit_Key_RO.inf"))
     if unit_key_hash: identifiers[BdmvKey(name, unit_key_hash)] = "Unit_Key_RO.inf"
-    pattern = re.compile(r"[\\/]BDMV[\\/]([^\\/]*\.bdmv|META[\\/]DL[\\/]bdmt[^\\/]*\.xml)$", re.IGNORECASE)
+    pattern = re.compile(r"[\\/]BDMV[\\/]META[\\/]DL[\\/]bdmt[^\\/]*\.xml$", re.IGNORECASE)
     paths = get_all_files(os.path.join(path, "BDMV"))
     hash = get_paths_hash(path, paths, pattern)
     if hash: identifiers[BdmvKey(name, hash)] = "BDMV"
@@ -57,6 +58,6 @@ def get_all_files(path: str) -> list[str]:
     if os.path.isfile(path): return [path]
     if not os.path.isdir(path): return []
     found_files = list[str]()
-    for directory, directories, files in os.walk(path):
+    for directory, _, files in os.walk(path):
         found_files += [os.path.join(directory, file) for file in files]
     return found_files

@@ -26,8 +26,12 @@ if os.path.exists(source_path):
 else:
     found = False
     for path, directories, files in os.walk(env.source_directory):
-        if "BDMV" in directories: directories.clear()
-        if arguments.source in directories or arguments.source in files:
+        if "BDMV" in directories:
+            if os.path.basename(path) == arguments.source:
+                print_path(path)
+                found = True
+            directories.clear()
+        elif arguments.source in files:
             print_path(os.path.join(path, arguments.source))
             found = True
     if not found:

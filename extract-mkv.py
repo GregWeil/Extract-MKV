@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 import os
 import re
 import json
@@ -300,35 +301,44 @@ else:
     logging.info("Identified %i titles to export: %s", len(outputs), ", ".join([get_config_display_name(output) for output in outputs]))
 
 required_images = set[str]()
+required_image_names = set[str]()
 for output_config in outputs:
-    required_images.update([source.identifier() for source in get_all_config_source_bdmvs(output_config)])
-found_images: Mapping[str, bdmvinfo.BdmvInfo] = {}
+    all_config_source_images = get_all_config_source_bdmvs(output_config)
+    required_images.update([source.identifier() for source in all_config_source_images])
+    required_image_names.update([source.name for source in all_config_source_images])
+logging.debug("Identified %i required images", len(required_images))
 
-path_queue = [env.source_directory]
-while path_queue:
-    path = path_queue.pop()
-    try:
-        path_iterator = os.scandir(path)
-    except OSError as error:
-        logging.debug("Failed to scan %s: %s", path, error)
-        continue
-    with path_iterator:
-        for entry in path_iterator:
-            bdmv_keys = bdmvkey.identify_bdmv_path(entry.name, entry.path)
-            if any([bdmv_key.identifier() in required_images for bdmv_key in bdmv_keys]):
-                logging.info("Scanning %s", entry.path if verbose else entry.name)
-                bdmv = bdmvinfo.BdmvInfo(name=entry.name, path=entry.path, titles={})
-                if os.path.exists(os.path.join(entry.path, "BDMV")) or entry.name.endswith(".iso"):
-                    makemkv_info = command.exec_makemkv(["info", "file:" + entry.path], env, verbose)
-                    bdmv = bdmvinfo.parse_bdmv_info(entry.name, entry.path, makemkv_info)
-                for bdmv_key in bdmv_keys: found_images[bdmv_key.identifier()] = bdmv
-                for output_config in outputs[:]:
-                    output_requirements = set([key.identifier() for key in get_all_config_source_bdmvs(output_config)])
-                    if not output_requirements <= found_images.keys(): continue
-                    process_config(output_config, found_images)
-                    outputs.remove(output_config)
-            elif entry.is_dir() and not os.path.exists(os.path.join(entry.path, "BDMV")):
-                path_queue.append(entry.path)
+potential_images = list[str]()
+for path, directories, files in os.walk(env.source_directory):
+    if "BDMV" in directories:
+        potential_images.append(path)
+        directories.clear()
+    else:
+        potential_images += [os.path.join(path, file) for file in files]
+logging.debug("Identified %i potential images in %s", len(potential_images), env.source_directory)
+def potential_image_likelihood(path):
+    name = os.path.basename(path)
+    return max([SequenceMatcher(None, name, image_name).ratio() for image_name in required_image_names])
+potential_images.sort(key=potential_image_likelihood, reverse=True)
+logging.debug("Sorted potential images by similarity to required image names")
+
+found_images: Mapping[str, bdmvinfo.BdmvInfo] = {}
+for path in potential_images:
+    name = os.path.basename(path)
+    bdmv_keys = bdmvkey.identify_bdmv_path(name, path)
+    if any([bdmv_key.identifier() in required_images for bdmv_key in bdmv_keys]):
+        logging.info("Scanning %s", path if verbose else name)
+        bdmv = bdmvinfo.BdmvInfo(name=name, path=path, titles={})
+        if os.path.exists(os.path.join(path, "BDMV")) or name.endswith(".iso"):
+            makemkv_info = command.exec_makemkv(["info", "file:" + path], env, verbose)
+            bdmv = bdmvinfo.parse_bdmv_info(name, path, makemkv_info)
+        for bdmv_key in bdmv_keys: found_images[bdmv_key.identifier()] = bdmv
+        for output_config in outputs[:]:
+            output_requirements = set([key.identifier() for key in get_all_config_source_bdmvs(output_config)])
+            if not output_requirements <= found_images.keys(): continue
+            process_config(output_config, found_images)
+            outputs.remove(output_config)
+        if not outputs: break
 
 missing_images = set[bdmvkey.BdmvKey]()
 for output_config in outputs:
