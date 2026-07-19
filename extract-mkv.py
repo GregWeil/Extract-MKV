@@ -19,9 +19,9 @@ argparser.add_argument("selection", help="Comma separated configuration keys, or
 argparser.add_argument("--force", action="store_true", help="Extract an mkv even if the destination file already exists")
 argparser.add_argument("--verbose", action="store_true", help="Show extra output, including from sub commands")
 arguments = argparser.parse_args()
-selection = arguments.selection.split(",")
-force = arguments.force
-verbose = arguments.verbose
+selection = set[str](arguments.selection.split(","))
+force = bool(arguments.force)
+verbose = bool(arguments.verbose)
 logging.basicConfig(level=(logging.DEBUG if verbose else logging.INFO), format="%(asctime)s %(levelname)s %(message)s")
 
 def sanitize(value):
@@ -281,14 +281,15 @@ for config_path in env.config_paths:
     with open(config_path, encoding="utf8") as config_file:
         config_json = json.load(config_file)
         defaults = config_json.pop("", {})
-        accept_all = "ALL" in selection or os.path.basename(config_path) in selection
+        selected_file = "ALL" in selection or os.path.basename(config_path) in selection
         for source, cfg in config_json.items():
             source_key = bdmvkey.parse_bdmv_key(source)
-            if source_key.name not in selection and source_key.hash not in selection and not accept_all: continue
+            selected_source = source_key.name in selection or source_key.identifier() in selection
             cfg_defaults = cfg.pop("", {})
             for title, title_config in cfg.items():
                 title_key = bdmvkey.BdmvTitleKey(source_key, title)
                 output_config = config.parse_output_config({ **defaults, **cfg_defaults, **title_config }, title_key)
+                if not selected_file and not selected_source and output_config.name not in selection: continue
                 if not force:
                     output_path = get_config_output_path(output_config)
                     if os.path.isfile(output_path):
