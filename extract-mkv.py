@@ -14,12 +14,15 @@ from src import bdmvinfo, bdmvkey, command, config, environment
 env_dir = os.path.dirname(os.path.abspath(__file__))
 env = environment.get_environment_config(env_dir)
 
+def normalize_selection(item: str) -> str:
+    return re.sub(r'[^a-zA-Z1-90]+', r'', item).lower()
+
 argparser = argparse.ArgumentParser(description="MKV Extractor")
 argparser.add_argument("selection", help="Comma separated configuration keys, or ALL to export everything")
 argparser.add_argument("--force", action="store_true", help="Extract an mkv even if the destination file already exists")
 argparser.add_argument("--verbose", action="store_true", help="Show extra output, including from sub commands")
 arguments = argparser.parse_args()
-selection = set[str](arguments.selection.split(","))
+selection = set[str](map(normalize_selection, arguments.selection.split(",")))
 force = bool(arguments.force)
 verbose = bool(arguments.verbose)
 logging.basicConfig(level=(logging.DEBUG if verbose else logging.INFO), format="%(asctime)s %(levelname)s %(message)s")
@@ -281,15 +284,16 @@ for config_path in env.config_paths:
     with open(config_path, encoding="utf8") as config_file:
         config_json = json.load(config_file)
         defaults = config_json.pop("", {})
-        selected_file = "ALL" in selection or os.path.basename(config_path) in selection
+        selected_file = normalize_selection(os.path.basename(config_path)) in selection
         for source, cfg in config_json.items():
             source_key = bdmvkey.parse_bdmv_key(source)
-            selected_source = source_key.name in selection or source_key.identifier() in selection
+            selected_source = normalize_selection(source_key.name) in selection or normalize_selection(source_key.identifier()) in selection
             cfg_defaults = cfg.pop("", {})
             for title, title_config in cfg.items():
                 title_key = bdmvkey.BdmvTitleKey(source_key, title)
                 output_config = config.parse_output_config({ **defaults, **cfg_defaults, **title_config }, title_key)
-                if not selected_file and not selected_source and output_config.name not in selection: continue
+                selected_config = normalize_selection(output_config.name) in selection
+                if not "all" in selection and not selected_file and not selected_source and not selected_config: continue
                 if not force:
                     output_path = get_config_output_path(output_config)
                     if os.path.isfile(output_path):
@@ -319,6 +323,7 @@ for path, directories, files in os.walk(env.source_directory):
 logging.debug("Identified %i potential images in %s", len(potential_images), env.source_directory)
 def potential_image_likelihood(path):
     name = os.path.basename(path)
+    if not required_image_names: return SequenceMatcher(None, normalize_selection(name), str(selection)).ratio()
     return max([SequenceMatcher(None, name, image_name).ratio() for image_name in required_image_names])
 potential_images.sort(key=potential_image_likelihood, reverse=True)
 logging.debug("Sorted potential images by similarity to required image names")
