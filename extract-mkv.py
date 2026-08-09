@@ -221,7 +221,7 @@ def write_nfo_file(output_config: config.OutputConfig):
     xml.SubElement(root, "displayorder").text = order
     nfo = xml.ElementTree(root)
     xml.indent(nfo)
-    os.makedirs(path)
+    os.makedirs(path, exist_ok=True)
     nfo.write(file, encoding="UTF-8", xml_declaration=True, short_empty_elements=False)
 
 def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
