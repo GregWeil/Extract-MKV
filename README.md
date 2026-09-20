@@ -115,6 +115,7 @@ The `media.json` file stores definitions for how to handle each movie
 - Setting the episode order for a show creates a tvshow.nfo file (if the file already exists you will have to manually update it)
 - Values in `DISCID=""` act as defaults for all titles in the file, handy to avoid repeatedly specifying the path or series name
 - Values in `TITLEID=""` act as defaults for all titles in the disc, handy to avoid repeatedly specifying the movie name and year
+- Use null to unset a value defaulted from the file or disc, handy for a single season disc with a show-wide extra
 - Some movies have several titles with the same source file, differentiated using an angle number `TITLEID="00245.mpls(1)"`
 - Use a relative path `TITLEID` starting with `./` to reference mkvmerge compatible files `DISCID="english.srt"` `TITLEID="./"`
   - This can also be used when MakeMKV does not find a title in a BDMV `TITLEID="./BDMV/STREAM/50356.m2ts"`

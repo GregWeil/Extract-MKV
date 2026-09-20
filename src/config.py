@@ -61,6 +61,7 @@ def parse_stream_source_config(config_json: any, stream_type: str, context: Bdmv
     if not isinstance(config_json, dict):
         logging.critical("Invalid stream track %r in %s %s", config_json, context.bdmv.name, context.title)
         exit(1)
+    config_json = { key: value for key, value in config_json.items() if value is not None }
     title = context
     if "source" in config_json:
         title = BdmvTitleKey(bdmv=parse_bdmv_key(config_json["source"]), title=str(config_json["title"]))
@@ -73,6 +74,7 @@ def parse_stream_source_config(config_json: any, stream_type: str, context: Bdmv
 def parse_sync_config(config_json: any, context: BdmvTitleKey):
     if not isinstance(config_json, dict):
         return SyncConfig(offset=float(config_json), factor=1, divisor=1)
+    config_json = { key: value for key, value in config_json.items() if value is not None }
     offset = int(config_json.get("offset", 0))
     factor = float(config_json.get("factor", 1))
     divisor = float(config_json.get("divisor", 1))
@@ -82,6 +84,7 @@ def parse_cropping_config(config_json: any, context: BdmvTitleKey):
     if not isinstance(config_json, dict):
         logging.critical("Invalid cropping config %r in %s %s", config_json, context.bdmv.name, context.title)
         exit(1)
+    config_json = { key: value for key, value in config_json.items() if value is not None }
     left = int(config_json.get("left", 0))
     top = int(config_json.get("top", 0))
     right = int(config_json.get("right", 0))
@@ -92,6 +95,7 @@ def parse_stream_config(config_json: any, stream_type: str, context: BdmvTitleKe
     if not isinstance(config_json, dict):
         logging.critical("Invalid stream config %r in %s %s", config_json, context.bdmv.name, context.title)
         exit(1)
+    config_json = { key: value for key, value in config_json.items() if value is not None }
     source = parse_stream_source_config(config_json["track"], stream_type, context)
     name = str(config_json["name"]) if "name" in config_json else None
     language = str(config_json["language"]) if "language" in config_json else None
@@ -117,6 +121,7 @@ def parse_output_config(config_json: any, context: BdmvTitleKey):
     if not isinstance(config_json, dict):
         logging.critical("Invalid config %r in %s %s", config_json, context.bdmv.name, context.title)
         exit(1)
+    config_json = { key: value for key, value in config_json.items() if value is not None }
     path = []
     if "path" in config_json:
         path_value = config_json["path"] if isinstance(config_json["path"], list) else [config_json["path"]]
