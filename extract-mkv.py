@@ -75,7 +75,8 @@ def get_config_output_path(output_config: config.OutputConfig):
         filename = "%s - %s" % (filename, sanitize(output_config.version))
     if output_config.three_d:
         filename = "%s - 3D.%s" % (filename, sanitize(output_config.three_d))
-    return os.path.join(get_config_output_root(output_config), subpath, filename + ".mkv")
+    extension = ".mka" if output_config.audio_streams and not output_config.video_streams else ".mkv"
+    return os.path.join(get_config_output_root(output_config), subpath, filename + extension)
 
 @dataclass(kw_only=True)
 class MkvTrackInfo:
