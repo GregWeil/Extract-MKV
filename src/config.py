@@ -2,9 +2,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 import logging
 
-from src.bdmvkey import BdmvTitleKey, parse_bdmv_key
+from src.bdmvkey import BdmvTitleKey, parse_bdmv_key, parse_bdmv_title_key
 
-@dataclass(frozen=True, eq=True)
+@dataclass(kw_only=True, frozen=True, eq=True)
 class StreamSourceKey:
     title: BdmvTitleKey
     type: str
@@ -64,9 +64,9 @@ def parse_stream_source_config(config_json: any, stream_type: str, context: Bdmv
     config_json = { key: value for key, value in config_json.items() if value is not None }
     title = context
     if "source" in config_json:
-        title = BdmvTitleKey(bdmv=parse_bdmv_key(config_json["source"]), title=str(config_json["title"]))
+        title = parse_bdmv_title_key(parse_bdmv_key(config_json["source"]), str(config_json["title"]))
     elif "title" in config_json:
-        title = BdmvTitleKey(bdmv=context.bdmv, title=str(config_json["title"]))
+        title = parse_bdmv_title_key(context.bdmv, str(config_json["title"]))
     index = int(config_json["index"])
     derived = bool(config_json.get("core", False)) or bool(config_json.get("forced", False))
     return StreamSourceKey(title=title, type=stream_type, index=index, derived=derived)

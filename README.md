@@ -119,6 +119,8 @@ The `media.json` file stores definitions for how to handle each movie
 - Some movies have several titles with the same source file, differentiated using an angle number `TITLEID="00245.mpls(1)"`
 - Use a relative path `TITLEID` starting with `./` to reference mkvmerge compatible files `DISCID="english.srt"` `TITLEID="./"`
   - This can also be used when MakeMKV does not find a title in a BDMV `TITLEID="./BDMV/STREAM/50356.m2ts"`
+- Extract only a portion of a title using MKVToolNix split semantics `TITLEID="00029.mpls[parts:10s-50s]"`
+  - If the split results in multiple files use `|` then specify the file index to use `TITLEID="00029.mpls[chapters:3,12|2]"`
 - MakeMKV will not export 3D video by default, update the advanced selection rules from `-sel:mvcvideo` to `+sel:mvcvideo`
 - If video tracks are not specified, the first video track is used with all default values
 - If audio tracks are not specified, the first audio track is used with all default values
@@ -141,5 +143,4 @@ Scan and identify everything in the source directory, and log a warning for any 
 - Support for DVDs in a VIDEO_TS folder structure
 - Set chapter names
 - Concatenate multiple titles into a single file, to support two disc movies
-- Split titles on chapters or at specific times, to split episodes or remove credits
 - Support for Jellyfin's multipart naming convention (... part1.mkv)

@@ -4,7 +4,7 @@ import os
 from pathlib import PureWindowsPath
 import re
 
-@dataclass(frozen=True, eq=True)
+@dataclass(kw_only=True, frozen=True, eq=True)
 class BdmvKey:
     name: str
     hash: str | None
@@ -12,26 +12,36 @@ class BdmvKey:
     def identifier(self):
         return self.hash or self.name
     
-@dataclass(frozen=True, eq=True)
+@dataclass(kw_only=True, frozen=True, eq=True)
 class BdmvTitleKey:
     bdmv: BdmvKey
     title: str
+    split: str | None
+    split_index: int
 
 def identify_bdmv_path(name: str, path: str) -> dict[BdmvKey, str]:
     identifiers = dict[BdmvKey, str]()
-    identifiers[BdmvKey(name, None)] = "Name Only"
+    identifiers[BdmvKey(name=name, hash=None)] = "Name Only"
     if os.path.isfile(path): return identifiers
     unit_key_hash = get_file_hash(os.path.join(path, "MAKEMKV", "AACS", "Unit_Key_RO.inf"))
-    if unit_key_hash: identifiers[BdmvKey(name, unit_key_hash)] = "Unit_Key_RO.inf"
+    if unit_key_hash: identifiers[BdmvKey(name=name, hash=unit_key_hash)] = "Unit_Key_RO.inf"
     pattern = re.compile(r"[\\/]BDMV[\\/]META[\\/]DL[\\/]bdmt[^\\/]*\.xml$", re.IGNORECASE)
     paths = get_all_files(os.path.join(path, "BDMV"))
     hash = get_paths_hash(path, paths, pattern)
-    if hash: identifiers[BdmvKey(name, hash)] = "BDMV"
+    if hash: identifiers[BdmvKey(name=name, hash=hash)] = "BDMV"
     return identifiers
 
 def parse_bdmv_key(key: str) -> BdmvKey:
     keys = [s.strip() for s in key.split(":")]
-    return BdmvKey(keys[0], keys[1] if len(keys) > 1 else None)
+    return BdmvKey(name=keys[0], hash=keys[1] if len(keys) > 1 else None)
+
+def parse_bdmv_title_key(bdmv: BdmvKey, title: str) -> BdmvTitleKey:
+    pattern = re.compile(r"^([^\[]+)\[([^\|\]]+)(?:\|(\d+))?\]$", re.IGNORECASE)
+    match = pattern.search(title)
+    if not match: return BdmvTitleKey(bdmv=bdmv, title=title, split=None, split_index=1)
+    title_name, split, split_index = match.groups()
+    if not split_index: return BdmvTitleKey(bdmv=bdmv, title=str(title_name), split=str(split), split_index=1)
+    return BdmvTitleKey(bdmv=bdmv, title=str(title_name), split=str(split), split_index=int(split_index))
 
 def get_file_hash(path: str) -> str:
     if not os.path.isfile(path): return None

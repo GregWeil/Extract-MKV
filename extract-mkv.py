@@ -166,6 +166,16 @@ def scan_relative_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey):
         track_mapping[track_key] = track_info
     return (file_path, track_mapping)
 
+def process_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey, output_directory: str):
+    title_file, track_mapping = (scan_relative_title(bdmv, title) if title.title.startswith("./")
+                                    else extract_bdmv_title(bdmv, title, output_directory))
+    if not title.split: return (title_file, track_mapping)
+    logging.info("Splitting %s", title.split)
+    title_name = os.path.splitext(os.path.basename(title_file))[0] + "[" + title.split + "]"
+    split_file = os.path.join(output_directory, sanitize(title_name) + "-%03d.mkv")
+    command.exec_mkvmerge(["--split", title.split, "-o", split_file, title_file], env, verbose)
+    return (split_file % title.split_index, track_mapping)
+
 def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
     desired_stream_sources = set([stream.source for stream in output_config.all_streams()])
     for stream_source in desired_stream_sources:
@@ -208,7 +218,7 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
                                 stream.type, "derived track" if stream.derived else "track", stream.index)
             exit(1)
         if stream.type == "subtitle" and not stream.derived:
-            derived_stream = config.StreamSourceKey(stream.title, stream.type, stream.index, True)
+            derived_stream = config.StreamSourceKey(title=stream.title, type=stream.type, index=stream.index, derived=True)
             if derived_stream in track_mapping and derived_stream not in desired_streams:
                 logging.warning("Derived %s track %i is not used in %s %s", derived_stream.type, derived_stream.index,
                                 derived_stream.title.bdmv.name, derived_stream.title.title)
@@ -245,8 +255,7 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
         any_stereo_video = False
         for source_index, source_title in enumerate(source_titles):
             bdmv = images[source_title.bdmv.identifier()]
-            (title_file, track_mapping) = (scan_relative_title(bdmv, source_title) if source_title.title.startswith("./")
-                                           else extract_bdmv_title(bdmv, source_title, working_directory))
+            title_file, track_mapping = process_title(bdmv, source_title, working_directory)
             logging.debug("Identified track mapping: %r", track_mapping)
             any_stereo_video = any_stereo_video or any([track[1].stereo_mode for track in track_mapping.items() if track[0].type == "video"])
             validate_config_against_file_mapping(output_config, source_title, track_mapping)
@@ -299,7 +308,7 @@ for config_path in env.config_paths:
             selected_source = normalize_selection(source_key.name) in selection or normalize_selection(source_key.identifier()) in selection
             cfg_defaults = cfg.pop("", {})
             for title, title_config in cfg.items():
-                title_key = bdmvkey.BdmvTitleKey(source_key, title)
+                title_key = bdmvkey.parse_bdmv_title_key(source_key, title)
                 output_config = config.parse_output_config({ **defaults, **cfg_defaults, **title_config }, title_key)
                 selected_config = normalize_selection(output_config.name) in selection
                 if not "all" in selection and not selected_file and not selected_source and not selected_config: continue
