@@ -22,7 +22,7 @@ argparser.add_argument("selection", help="Comma separated configuration keys, or
 argparser.add_argument("--force", action="store_true", help="Extract an mkv even if the destination file already exists")
 argparser.add_argument("--verbose", action="store_true", help="Show extra output, including from sub commands")
 arguments = argparser.parse_args()
-selection = set[str](map(normalize_selection, arguments.selection.split(",")))
+selection = set(map(normalize_selection, arguments.selection.split(",")))
 force = bool(arguments.force)
 verbose = bool(arguments.verbose)
 logging.basicConfig(level=(logging.DEBUG if verbose else logging.INFO), format="%(asctime)s %(levelname)s %(message)s")
@@ -310,7 +310,12 @@ for config_path in env.config_paths:
             for title, title_config in cfg.items():
                 title_key = bdmvkey.parse_bdmv_title_key(source_key, title)
                 output_config = config.parse_output_config({ **defaults, **cfg_defaults, **title_config }, title_key)
-                selected_config = normalize_selection(output_config.name) in selection
+                config_keys = [output_config.name]
+                if output_config.season is not None:
+                    config_keys.append("%s S%02i" % (output_config.name, output_config.season))
+                    if output_config.episode is not None:
+                        config_keys.append("%s S%02iE%02i" % (output_config.name, output_config.season, output_config.episode))
+                selected_config = any(normalize_selection(key) in selection for key in config_keys)
                 if not "all" in selection and not selected_file and not selected_source and not selected_config: continue
                 if not force:
                     output_path = get_config_output_path(output_config)
