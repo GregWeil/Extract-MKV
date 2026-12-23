@@ -17,7 +17,7 @@ class BdmvTitleKey:
     bdmv: BdmvKey
     title: str
     split: str | None
-    split_index: int
+    split_index: int | None
 
 def identify_bdmv_path(name: str, path: str) -> dict[BdmvKey, str]:
     identifiers = dict[BdmvKey, str]()
@@ -38,9 +38,9 @@ def parse_bdmv_key(key: str) -> BdmvKey:
 def parse_bdmv_title_key(bdmv: BdmvKey, title: str) -> BdmvTitleKey:
     pattern = re.compile(r"^([^\[]+)\[([^\|\]]+)(?:\|(\d+))?\]$", re.IGNORECASE)
     match = pattern.search(title)
-    if not match: return BdmvTitleKey(bdmv=bdmv, title=title, split=None, split_index=1)
+    if not match: return BdmvTitleKey(bdmv=bdmv, title=title, split=None, split_index=None)
     title_name, split, split_index = match.groups()
-    if not split_index: return BdmvTitleKey(bdmv=bdmv, title=str(title_name), split=str(split), split_index=1)
+    if not split_index: return BdmvTitleKey(bdmv=bdmv, title=str(title_name), split=str(split), split_index=None)
     return BdmvTitleKey(bdmv=bdmv, title=str(title_name), split=str(split), split_index=int(split_index))
 
 def get_file_hash(path: str) -> str:

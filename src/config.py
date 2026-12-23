@@ -26,7 +26,7 @@ class CroppingConfig:
 
 @dataclass(kw_only=True)
 class StreamConfig:
-    source: StreamSourceKey
+    source: tuple[StreamSourceKey, ...]
     name: str | None
     language: str | None
     default: bool | None
@@ -55,7 +55,7 @@ class OutputConfig:
     def all_streams(self):
         return [*self.video_streams, *self.audio_streams, *self.subtitle_streams]
 
-def parse_stream_source_config(config_json: any, stream_type: str, context: BdmvTitleKey):
+def parse_stream_source_key(config_json: any, stream_type: str, context: BdmvTitleKey):
     if isinstance(config_json, int):
         return StreamSourceKey(title=context, type=stream_type, index=config_json, derived=False)
     if not isinstance(config_json, dict):
@@ -70,6 +70,14 @@ def parse_stream_source_config(config_json: any, stream_type: str, context: Bdmv
     index = int(config_json["index"])
     derived = bool(config_json.get("core", False)) or bool(config_json.get("forced", False))
     return StreamSourceKey(title=title, type=stream_type, index=index, derived=derived)
+
+def parse_stream_source_config(config_json: any, stream_type: str, context: BdmvTitleKey):
+    if not isinstance(config_json, list):
+        return (parse_stream_source_key(config_json, stream_type, context),)
+    if not config_json:
+        logging.critical("Empty stream track source %r in %s %s", config_json, context.bdmv.name, context.title)
+        exit(1)
+    return tuple(parse_stream_source_key(source_json, stream_type, context) for source_json in config_json)
 
 def parse_sync_config(config_json: any, context: BdmvTitleKey):
     if not isinstance(config_json, dict):

@@ -92,9 +92,14 @@ class MkvTrackInfo:
     type: str
     stereo_mode: int | None
 
+type TrackMapping = Mapping[config.StreamSourceKey, MkvTrackInfo]
+
+def stream_source_title_keys(source_keys: Iterable[config.StreamSourceKey]):
+    return tuple(source.title for source in source_keys)
+
 def map_bdmv_title_streams(title_key: bdmvkey.BdmvTitleKey, stream_type: str, bdmv_streams: Iterable[int], bdmv_derived: Iterable[int],
                            bdmv_to_file: Mapping[int, MkvTrackInfo]):
-    config_to_file: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
+    config_to_file: TrackMapping = {}
     actual_bdmv_streams = sorted(i for i in bdmv_streams if i not in bdmv_derived)
     for config_id, bdmv_id in enumerate(actual_bdmv_streams):
         if bdmv_id not in bdmv_to_file: continue
@@ -127,7 +132,7 @@ def map_bdmv_title_file(title_key: bdmvkey.BdmvTitleKey, title_info: bdmvinfo.Bd
         file_id = int(track["id"])
         stereo_mode = int(track["properties"]["stereo_mode"]) if "stereo_mode" in track["properties"] else None
         bdmv_to_file[bdmv_id] = MkvTrackInfo(id=file_id, type=type, stereo_mode=stereo_mode)
-    config_to_file: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
+    config_to_file: TrackMapping = {}
     config_to_file.update(map_bdmv_title_streams(title_key, "video", title_info.video_streams, title_info.derived_streams, bdmv_to_file))
     config_to_file.update(map_bdmv_title_streams(title_key, "audio", title_info.audio_streams, title_info.derived_streams, bdmv_to_file))
     config_to_file.update(map_bdmv_title_streams(title_key, "subtitle", title_info.subtitle_streams, title_info.derived_streams, bdmv_to_file))
@@ -156,7 +161,7 @@ def scan_relative_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey):
         "audio": min([int(track["id"]) for track in file_info["tracks"] if track["type"] == "audio"], default=None),
         "subtitle": min([int(track["id"]) for track in file_info["tracks"] if track["type"] == "subtitles"], default=None),
     }
-    track_mapping: Mapping[config.StreamSourceKey, MkvTrackInfo] = {}
+    track_mapping: TrackMapping = {}
     for track in file_info["tracks"]:
         track_type = "subtitle" if track["type"] == "subtitles" else str(track["type"])
         track_index = int(track["id"]) - first_track_id_by_type[track_type]
@@ -172,12 +177,13 @@ def process_title(bdmv: bdmvinfo.BdmvInfo, title: bdmvkey.BdmvTitleKey, output_d
     if not title.split: return (title_file, track_mapping)
     logging.info("Splitting %s", title.split)
     title_name = os.path.splitext(os.path.basename(title_file))[0] + "[" + title.split + "]"
-    split_file = os.path.join(output_directory, sanitize(title_name) + "-%03d.mkv")
+    split_ext = "-%03d.mkv" if title.split_index is not None else ".mkv"
+    split_file = os.path.join(output_directory, sanitize(title_name) + split_ext)
     command.exec_mkvmerge(["--split", title.split, "-o", split_file, title_file], env, verbose)
-    return (split_file % title.split_index, track_mapping)
+    return (split_file % title.split_index, track_mapping) if title.split_index is not None else (split_file, track_mapping)
 
 def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Mapping[str, bdmvinfo.BdmvInfo]):
-    desired_stream_sources = set([stream.source for stream in output_config.all_streams()])
+    desired_stream_sources = set([key for stream in output_config.all_streams() for key in stream.source])
     for stream_source in desired_stream_sources:
         bdmv = images.get(stream_source.title.bdmv.identifier())
         if not bdmv:
@@ -209,9 +215,8 @@ def validate_config_against_bdmvs(output_config: config.OutputConfig, images: Ma
                     bdmv.name, stream_source.title.title, stream_source.type, stream_source.index)
                 exit(1)
 
-def validate_config_against_file_mapping(output_config: config.OutputConfig, title: bdmvkey.BdmvTitleKey,
-                                         track_mapping: Mapping[config.StreamSourceKey, MkvTrackInfo]):
-    desired_streams = set([stream.source for stream in output_config.all_streams() if stream.source.title == title])
+def validate_config_against_file_mapping(output_config: config.OutputConfig, title: bdmvkey.BdmvTitleKey, track_mapping: TrackMapping):
+    desired_streams = set([source for stream in output_config.all_streams() for source in stream.source if source.title == title])
     for stream in desired_streams:
         if stream not in track_mapping:
             logging.critical("Expected %s %s to have %s %s %i", stream.title.bdmv.name, stream.title.title,
@@ -222,6 +227,29 @@ def validate_config_against_file_mapping(output_config: config.OutputConfig, tit
             if derived_stream in track_mapping and derived_stream not in desired_streams:
                 logging.warning("Derived %s track %i is not used in %s %s", derived_stream.type, derived_stream.index,
                                 derived_stream.title.bdmv.name, derived_stream.title.title)
+
+@dataclass(kw_only=True)
+class SourceFileArgs:
+    title_key: bdmvkey.BdmvTitleKey
+    append: bool
+    used_tracks: set[config.StreamSourceKey]
+    args: list[str]
+
+def reserve_source_track(title_files: Mapping[bdmvkey.BdmvTitleKey, tuple[str, TrackMapping]], source_files: list[SourceFileArgs],
+                         source_key: config.StreamSourceKey, append: bool):
+    title_file, track_mapping = title_files[source_key.title]
+    track_index = track_mapping[source_key].id
+    for source_index, source_args in enumerate(source_files):
+        if source_key.title != source_args.title_key: continue
+        if append != source_args.append: continue
+        if source_key in source_args.used_tracks: continue
+        source_args.used_tracks.add(source_key)
+        return (source_index, track_index, source_args.args)
+    source_args = SourceFileArgs(title_key=source_key.title, append=append, used_tracks=set(), args=[])
+    source_args.used_tracks.add(source_key)
+    source_files.append(source_args)
+    return (len(source_files) - 1, track_index, source_args.args)
+
 
 def write_nfo_file(output_config: config.OutputConfig):
     if not output_config.order: return
@@ -248,42 +276,55 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
     logging.info("Processing %s", display_name)
     validate_config_against_bdmvs(output_config, images)
     write_nfo_file(output_config)
-    args = ["--title", display_name]
     with tempfile.TemporaryDirectory(prefix="ExtractMKV", suffix=sanitize(display_name), dir=env.temp_directory) as working_directory:
-        track_order = list[tuple[int, str]]()
-        source_titles = set([stream_config.source.title for stream_config in output_config.all_streams()])
+        title_files: Mapping[bdmvkey.BdmvTitleKey, tuple[str, TrackMapping]] = {}
         any_stereo_video = False
-        for source_index, source_title in enumerate(source_titles):
+        for source_title in set(source.title for stream_config in output_config.all_streams() for source in stream_config.source):
             bdmv = images[source_title.bdmv.identifier()]
-            title_file, track_mapping = process_title(bdmv, source_title, working_directory)
+            source_file, track_mapping = process_title(bdmv, source_title, working_directory)
             logging.debug("Identified track mapping: %r", track_mapping)
-            any_stereo_video = any_stereo_video or any([track[1].stereo_mode for track in track_mapping.items() if track[0].type == "video"])
             validate_config_against_file_mapping(output_config, source_title, track_mapping)
-            title_video = [track_mapping[stream.source].id for stream in output_config.video_streams if stream.source.title == source_title]
-            args += ["--video-tracks", ",".join([str(track) for track in title_video])] if title_video else ["--no-video"]
-            title_audio = [track_mapping[stream.source].id for stream in output_config.audio_streams if stream.source.title == source_title]
-            args += ["--audio-tracks", ",".join([str(track) for track in title_audio])] if title_audio else ["--no-audio"]
-            title_subtitle = [track_mapping[stream.source].id for stream in output_config.subtitle_streams if stream.source.title == source_title]
-            args += ["--subtitle-tracks", ",".join([str(track) for track in title_subtitle])] if title_subtitle else ["--no-subtitles"]
-            for stream_index, stream_config in enumerate(output_config.all_streams()):
-                if stream_config.source.title != source_title: continue
-                track = track_mapping[stream_config.source].id
-                track_order.append((stream_index, "%i:%i" % (source_index, track)))
-                if stream_config.name: args += ["--track-name", str(track) + ":" + stream_config.name]
-                if stream_config.language: args += ["--language", str(track) + ":" + stream_config.language]
-                if stream_config.default is not None: args += ["--default-track-flag", str(track) + ":" + ("1" if stream_config.default else "0")]
-                if stream_config.forced is not None: args += ["--forced-display-flag", str(track) + ":" + ("1" if stream_config.forced else "0")]
-                if stream_config.commentary is not None: args += ["--commentary-flag", str(track) + ":" + ("1" if stream_config.commentary else "0")]
-                if stream_config.sync:
-                    sync = stream_config.sync
-                    if sync.divisor != 1: args += ["--sync", "%i:%i,%f/%f" % (track, sync.offset, sync.factor, sync.divisor)]
-                    elif sync.factor != 1: args += ["--sync", "%i:%i,%f" % (track, sync.offset, sync.factor)]
-                    else: args += ["--sync", "%i:%i" % (track, sync.offset)]
-                if stream_config.cropping:
-                    crop = stream_config.cropping
-                    args += ["--cropping", "%i:%i,%i,%i,%i" % (track, crop.left, crop.top, crop.right, crop.bottom)]
-            args.append(title_file)
-        args += ["--track-order", ",".join([track[1] for track in sorted(track_order, key=lambda track: track[0])])]
+            title_files[source_title] = (source_file, track_mapping)
+            any_stereo_video = any_stereo_video or any([track.stereo_mode for track in track_mapping.values() if track.type == "video"])
+        source_files = list[SourceFileArgs]()
+        track_order = list[str]()
+        append_to = list[str]()
+        for stream_config in output_config.all_streams():
+            source_index, track_index, source_args = reserve_source_track(title_files, source_files, stream_config.source[0], False)
+            track_order.append("%i:%i" % (source_index, track_index))
+            if stream_config.name: source_args += ["--track-name", str(track_index) + ":" + stream_config.name]
+            if stream_config.language: source_args += ["--language", str(track_index) + ":" + stream_config.language]
+            if stream_config.default is not None: source_args += ["--default-track-flag", str(track_index) + ":" + ("1" if stream_config.default else "0")]
+            if stream_config.forced is not None: source_args += ["--forced-display-flag", str(track_index) + ":" + ("1" if stream_config.forced else "0")]
+            if stream_config.commentary is not None: source_args += ["--commentary-flag", str(track_index) + ":" + ("1" if stream_config.commentary else "0")]
+            if stream_config.sync:
+                sync = stream_config.sync
+                if sync.divisor != 1: source_args += ["--sync", "%i:%i,%f/%f" % (track_index, sync.offset, sync.factor, sync.divisor)]
+                elif sync.factor != 1: source_args += ["--sync", "%i:%i,%f" % (track_index, sync.offset, sync.factor)]
+                else: source_args += ["--sync", "%i:%i" % (track_index, sync.offset)]
+            if stream_config.cropping:
+                crop = stream_config.cropping
+                source_args += ["--cropping", "%i:%i,%i,%i,%i" % (track_index, crop.left, crop.top, crop.right, crop.bottom)]
+            for append_source in stream_config.source[1:]:
+                append_source_index, append_track_index, _ = reserve_source_track(title_files, source_files, append_source, True)
+                append_to.append("%i:%i:%i:%i" % (append_source_index, append_track_index, source_index, track_index))
+                source_index = append_source_index
+                track_index = append_track_index
+        args = list[str]()
+        for source in source_files:
+            if source.append: args.append("+")
+            source_file, track_mapping = title_files[source.title_key]
+            source_video = [track_mapping[key].id for key in source.used_tracks if key.type == "video"]
+            args += ["--video-tracks", ",".join([str(track) for track in source_video])] if source_video else ["--no-video"]
+            source_audio = [track_mapping[key].id for key in source.used_tracks if key.type == "audio"]
+            args += ["--audio-tracks", ",".join([str(track) for track in source_audio])] if source_audio else ["--no-audio"]
+            source_subtitle = [track_mapping[key].id for key in source.used_tracks if key.type == "subtitle"]
+            args += ["--subtitle-tracks", ",".join([str(track) for track in source_subtitle])] if source_subtitle else ["--no-subtitles"]
+            args += source.args
+            args.append(source_file)
+        args += ["--title", display_name]
+        if track_order: args += ["--track-order", ",".join(track_order)]
+        if append_to: args += ["--append-to", ",".join(append_to)]
         output_file = get_config_output_path(output_config)
         logging.info("Remuxing to %s", output_file)
         if output_config.three_d and not any_stereo_video:
@@ -295,7 +336,7 @@ def process_config(output_config: config.OutputConfig, images: Mapping[str, bdmv
     logging.info("Completed %s", display_name)
 
 def get_all_config_source_bdmvs(output_config: config.OutputConfig):
-    return set([stream.source.title.bdmv for stream in output_config.all_streams()])
+    return set([source.title.bdmv for stream in output_config.all_streams() for source in stream.source])
 
 outputs = list[config.OutputConfig]()
 for config_path in env.config_paths:
